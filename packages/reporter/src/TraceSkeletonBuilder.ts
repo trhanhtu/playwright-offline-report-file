@@ -106,8 +106,14 @@ export class TraceSkeletonBuilder {
         const strippedLines = lines.filter(l => {
           const t = l.trim();
           if (!t) return false;
-          // Strip non-essential console / stdio events
-          if (t.includes('"type":"console"') || t.includes('"type":"stdio"')) {
+          // Strip non-essential console / stdout / stderr / stdio events
+          if (
+            t.includes('"type":"console"') ||
+            t.includes('"type":"stdio"') ||
+            t.includes('"type":"stdout"') ||
+            t.includes('"type":"stderr"') ||
+            t.includes('"type":"log"')
+          ) {
             return false;
           }
           return true;
