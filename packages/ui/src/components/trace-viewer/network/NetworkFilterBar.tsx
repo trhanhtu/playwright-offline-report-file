@@ -1,0 +1,52 @@
+import { JsFilterBar } from '../../common/JsFilterBar';
+import { FILTER_TYPES } from './networkUtils';
+
+function TypeFilterPill({ type, active, onClick }: { type: string; active: boolean; onClick: () => void }) {
+  return (
+    <div
+      title={type}
+      onClick={onClick}
+      style={{
+        padding: '2px 10px', cursor: 'pointer', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold',
+        whiteSpace: 'nowrap', flexShrink: 0,
+        background: active ? 'var(--color-accent-emphasis, #1f6feb)' : 'transparent',
+        color: active ? 'var(--color-fg-on-emphasis, #ffffff)' : 'var(--color-fg-muted, #8b949e)',
+      }}
+    >
+      {type}
+    </div>
+  );
+}
+
+export function NetworkFilterBar({
+  expr, error, filterType, setFilterType, filteredEvents, networkEvents, onExprChange, onExprClear,
+}: {
+  expr: string; error: string | null;
+  filterType: string; setFilterType: (v: string) => void;
+  filteredEvents: any[]; networkEvents: any[];
+  onExprChange: (v: string) => void;
+  onExprClear: () => void;
+}) {
+  return (
+    <div className="network-filters" style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 15px', background: 'var(--color-canvas-subtle, #161b22)', border: '1px solid var(--color-border-default, #30363d)', borderRadius: '6px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ flex: 1 }}>
+          <JsFilterBar
+            expr={expr}
+            error={error}
+            placeholder="evt.status >= 400  |  evt.url.includes('/api/')  |  evt.method === 'POST'"
+            onChange={onExprChange}
+            onClear={onExprClear}
+            resultCount={filteredEvents.length}
+            totalCount={networkEvents.length}
+          />
+        </div>
+      </div>
+      <div className="network-filters-resource-types" style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', flexShrink: 0 }}>
+        {FILTER_TYPES.map(type => (
+          <TypeFilterPill key={type} type={type} active={filterType === type} onClick={() => setFilterType(type)} />
+        ))}
+      </div>
+    </div>
+  );
+}
