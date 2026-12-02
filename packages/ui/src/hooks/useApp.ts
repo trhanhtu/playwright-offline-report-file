@@ -9,6 +9,8 @@ declare global {
     __OFFLINE_REPORT_STATE__?: {
       version?: string;
       createdAt?: string;
+      duration?: number;
+      projectRoot?: string;
       totalChunks?: number;
       compressedSize?: number;
       uncompressedSize?: number;
@@ -85,6 +87,26 @@ export interface TestRow {
   [key: string]: any;
 }
 
+const matchesSearch = (t: any, query: string, deepIds: Set<number>, testId: number): boolean => {
+  const q = query.toLowerCase();
+  return (
+    t.title?.toLowerCase().includes(q) ||
+    t.file_name?.toLowerCase().includes(q) ||
+    t.project_name?.toLowerCase().includes(q) ||
+    t.tags?.toLowerCase().includes(q) ||
+    deepIds.has(testId)
+  );
+};
+
+const DEEP_SEARCH_SQL = `
+  SELECT DISTINCT test_id FROM logs WHERE text LIKE ?
+  UNION
+  SELECT DISTINCT tests.id as test_id FROM tests
+  LEFT JOIN dict_errors ON tests.error_id = dict_errors.id
+  WHERE tests.stack_trace LIKE ? OR dict_errors.message LIKE ?
+  LIMIT 1000
+`;
+
 const ALL_TESTS_SQL = `
   SELECT
     tests.id         AS test_id,
@@ -107,6 +129,8 @@ export const useApp = () => {
   const [decompressionError, setDecompressionError] = useState<string | null>(null);
   const [tests, setTests] = useState<TestRow[]>([]);
   const [reportState, setReportState] = useState<Window['__OFFLINE_REPORT_STATE__']>();
+  const [isSearching, setIsSearching] = useState(false);
+  const [deepSearchResultIds, setDeepSearchResultIds] = useState<Set<number>>(new Set());
 
   // URL Hash state syncing
   const { updateHash, params } = useHash();
@@ -114,8 +138,12 @@ export const useApp = () => {
   const expandedTestId = params.has('testId') ? parseInt(params.get('testId')!, 10) : null;
   const searchQuery = params.get('q') || '';
   const filter = params.get('filter') || null;
+  const isDeepSearch = params.get('deep') === 'true';
+  const isSearchExpanded = params.get('searchExpanded') !== 'false';
 
   const setExpandedTestId = (id: number | null) => updateHash({ testId: id ? id.toString() : null });
+  const setIsDeepSearch = (d: boolean) => updateHash({ deep: d ? 'true' : null });
+  const setIsSearchExpanded = (e: boolean) => updateHash({ searchExpanded: e ? null : 'false' });
 
   // Extract DOM chunks and decompress on mount
   useEffect(() => {
@@ -185,20 +213,38 @@ export const useApp = () => {
       .catch((err) => console.error('[useApp] Error querying tests:', err));
   }, [isReady, query]);
 
+  // Deep search — debounced SQL query
+  useEffect(() => {
+    if (!isDeepSearch || !searchQuery || searchQuery.length < 2 || !isReady) {
+      setDeepSearchResultIds(new Set());
+      setIsSearching(false);
+      return;
+    }
+
+    const wildcard = `%${searchQuery}%`;
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const results = await query<{ test_id: number }>(DEEP_SEARCH_SQL, [wildcard, wildcard, wildcard]);
+        setDeepSearchResultIds(new Set(results.map((r) => r.test_id)));
+      } catch (err) {
+        console.error('Deep search failed', err);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, isDeepSearch, isReady, query]);
+
   const filteredTests = useMemo(() => {
     return tests.filter((t) => {
       if (filter && t.status !== filter) return false;
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const matches =
-          t.title?.toLowerCase().includes(q) ||
-          t.file_name?.toLowerCase().includes(q) ||
-          t.project_name?.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
+      const testId = t.test_id ?? t.id;
+      if (searchQuery && !matchesSearch(t, searchQuery, deepSearchResultIds, testId)) return false;
       return true;
     });
-  }, [tests, filter, searchQuery]);
+  }, [tests, filter, searchQuery, deepSearchResultIds]);
 
   const stats = useMemo(() => ({
     all: tests.length,
@@ -207,6 +253,16 @@ export const useApp = () => {
     flaky: tests.filter((t) => t.status === 'flaky').length,
     skipped: tests.filter((t) => t.status === 'skipped').length,
   }), [tests]);
+
+  const expandedTest = tests.find((t) => (t.test_id ?? t.id) === expandedTestId) ?? null;
+
+  const handleSetFilter = (newFilter: string | null) => {
+    updateHash({ filter: newFilter, testId: null });
+  };
+
+  const handleSetSearchQuery = (q: string) => {
+    updateHash({ q: q || null, testId: null });
+  };
 
   return {
     isReady,
@@ -218,9 +274,15 @@ export const useApp = () => {
     stats,
     expandedTestId,
     setExpandedTestId,
+    expandedTest,
     searchQuery,
-    setSearchQuery: (q: string) => updateHash({ q: q || null, testId: null }),
+    setSearchQuery: handleSetSearchQuery,
     filter,
-    setFilter: (f: string | null) => updateHash({ filter: f, testId: null }),
+    setFilter: handleSetFilter,
+    isDeepSearch,
+    setIsDeepSearch,
+    isSearching,
+    isSearchExpanded,
+    setIsSearchExpanded,
   };
 };

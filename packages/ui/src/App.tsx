@@ -1,26 +1,43 @@
-import React, { useState } from 'react';
-import { useApp } from './hooks/useApp';
+import React from 'react';
 import { HeaderNav } from './components/HeaderNav';
+import { TestList } from './components/TestList';
 import { GlobalHeader } from './components/GlobalHeader';
+import { useApp } from './hooks/useApp';
+
+const DbError: React.FC<{ error: string }> = ({ error }) => (
+  <div className="test-error-container p-3" style={{ border: '1px solid var(--color-danger-emphasis)' }}>
+    <h4 style={{ margin: '0 0 10px 0', color: 'var(--color-danger-fg)' }}>Database Error</h4>
+    <pre className="test-error-text" style={{ margin: 0 }}>{error}</pre>
+  </div>
+);
+
+const DbLoading: React.FC = () => (
+  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', width: '100%', color: 'var(--color-fg-muted)' }}>
+    Loading Database...
+  </div>
+);
 
 export const App: React.FC = () => {
   const {
     isReady,
     error,
+    filteredTests,
     stats,
-    filter,
-    setFilter,
+    expandedTestId,
+    setExpandedTestId,
     searchQuery,
     setSearchQuery,
-    filteredTests,
-    expandedTestId,
+    filter,
+    setFilter,
+    isDeepSearch,
+    setIsDeepSearch,
+    isSearching,
+    isSearchExpanded,
+    setIsSearchExpanded,
   } = useApp();
 
-  const [isDeepSearch, setIsDeepSearch] = useState(false);
-  const [isSearchExpanded, setIsSearchExpanded] = useState(true);
-
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-canvas-default)', color: 'var(--color-fg-default)' }}>
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-canvas-default)', color: 'var(--color-fg-default)' }}>
       <GlobalHeader />
       <HeaderNav
         stats={stats}
@@ -30,47 +47,24 @@ export const App: React.FC = () => {
         setSearchQuery={setSearchQuery}
         isDeepSearch={isDeepSearch}
         setIsDeepSearch={setIsDeepSearch}
+        isSearching={isSearching}
         isDetailView={!!expandedTestId}
         isSearchExpanded={isSearchExpanded}
         setIsSearchExpanded={setIsSearchExpanded}
       />
-      <main style={{ flex: 1, padding: '16px', overflow: 'auto' }}>
+
+      <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         {error ? (
-          <div style={{ color: 'var(--color-danger-fg)', padding: '16px', border: '1px solid var(--color-danger-emphasis)', borderRadius: '6px' }}>
-            <strong>Error:</strong> {error}
-          </div>
+          <DbError error={error} />
         ) : !isReady ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '200px', color: 'var(--color-fg-muted)' }}>
-            Loading report data...
-          </div>
+          <DbLoading />
         ) : (
-          <div>
-            <div style={{ marginBottom: '12px', color: 'var(--color-fg-muted)', fontSize: '13px' }}>
-              Showing {filteredTests.length} of {stats.all} tests
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {filteredTests.map((test) => (
-                <div
-                  key={test.test_id}
-                  style={{
-                    padding: '10px 14px',
-                    border: '1px solid var(--color-border-default)',
-                    borderRadius: '6px',
-                    backgroundColor: 'var(--color-canvas-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 500 }}>{test.title}</span>
-                    <span style={{ fontSize: '12px', color: 'var(--color-fg-muted)' }}>{test.file_name}</span>
-                  </div>
-                  <span style={{ fontSize: '12px', textTransform: 'uppercase', fontWeight: 600 }}>{test.status}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <TestList
+            filteredTests={filteredTests}
+            expandedTestId={expandedTestId}
+            setExpandedTestId={setExpandedTestId}
+            setSearchQuery={setSearchQuery}
+          />
         )}
       </main>
     </div>
