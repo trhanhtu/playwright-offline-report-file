@@ -2,6 +2,7 @@ import React from 'react';
 import { HeaderNav } from './components/HeaderNav';
 import { TestList } from './components/TestList';
 import { GlobalHeader } from './components/GlobalHeader';
+import { TestDetailView } from './components/TestDetailView';
 import { useApp } from './hooks/useApp';
 
 const DbError: React.FC<{ error: string }> = ({ error }) => (
@@ -21,10 +22,12 @@ export const App: React.FC = () => {
   const {
     isReady,
     error,
+    query,
     filteredTests,
     stats,
     expandedTestId,
     setExpandedTestId,
+    expandedTest,
     searchQuery,
     setSearchQuery,
     filter,
@@ -58,12 +61,18 @@ export const App: React.FC = () => {
           <DbError error={error} />
         ) : !isReady ? (
           <DbLoading />
-        ) : (
+        ) : !expandedTestId ? (
           <TestList
             filteredTests={filteredTests}
             expandedTestId={expandedTestId}
             setExpandedTestId={setExpandedTestId}
             setSearchQuery={setSearchQuery}
+          />
+        ) : (
+          <TestDetailView
+            test={expandedTest}
+            query={query}
+            onClose={() => setExpandedTestId(null)}
           />
         )}
       </main>
