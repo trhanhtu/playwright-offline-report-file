@@ -13,8 +13,6 @@ param(
     [switch]$DryRun
 )
 
-$ErrorActionPreference = "Stop"
-
 # Determine Repository Root and set working directory
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
@@ -48,14 +46,49 @@ function Write-Log {
     Add-Content -Path $LogFile -Value $logEntry -Encoding UTF8
 }
 
+function Invoke-Git {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Arguments
+    )
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "git.exe"
+    $psi.Arguments = $Arguments
+    $psi.WorkingDirectory = $RepoRoot
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $stdout = $proc.StandardOutput.ReadToEnd()
+    $stderr = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+
+    $combined = ($stdout + "`n" + $stderr).Trim()
+
+    return [PSCustomObject]@{
+        ExitCode = $proc.ExitCode
+        Output   = $combined
+        StdOut   = $stdout.Trim()
+        StdErr   = $stderr.Trim()
+    }
+}
+
 Write-Log "==========================================================" -Level "INFO"
 Write-Log "Starting daily merge routine for playwright-offline-report-file" -Level "INFO"
 
 # Step 1: Check Working Tree Cleanliness
 Write-Log "Verifying git working tree cleanliness..." -Level "INFO"
-$gitStatus = (git status --porcelain) 2>&1
-if ($gitStatus) {
-    Write-Log "Working tree is dirty or has uncommitted changes:`n$gitStatus" -Level "ERROR"
+$statusRes = Invoke-Git "status --porcelain"
+if ($statusRes.ExitCode -ne 0) {
+    Write-Log "Failed to check git status: $($statusRes.Output)" -Level "ERROR"
+    exit 1
+}
+
+if (-not [string]::IsNullOrWhiteSpace($statusRes.Output)) {
+    Write-Log "Working tree is dirty or has uncommitted changes:`n$($statusRes.Output)" -Level "ERROR"
     Write-Log "Please commit or stash your changes before running auto-daily-merge." -Level "ERROR"
     exit 1
 }
@@ -99,17 +132,17 @@ $targetBranch = "day-{0:D2}" -f $currentDay
 Write-Log "Target milestone branch for today: $targetBranch" -Level "INFO"
 
 # Verify branch exists locally
-$branchCheck = (git branch --list $targetBranch) 2>&1
-if (-not $branchCheck -or ($branchCheck -notmatch $targetBranch)) {
+$branchRes = Invoke-Git "branch --list $targetBranch"
+if ($branchRes.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($branchRes.Output)) {
     Write-Log "Milestone branch '$targetBranch' does not exist in local repository." -Level "ERROR"
     exit 1
 }
 
 # Step 4: Checkout Main Branch
 Write-Log "Checking out 'main' branch..." -Level "INFO"
-$checkoutOutput = (git checkout main) 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "Failed to checkout main branch: $checkoutOutput" -Level "ERROR"
+$checkoutRes = Invoke-Git "checkout main"
+if ($checkoutRes.ExitCode -ne 0) {
+    Write-Log "Failed to checkout main branch: $($checkoutRes.Output)" -Level "ERROR"
     exit 1
 }
 
@@ -128,24 +161,24 @@ if ($DryRun) {
 # Step 5: Execute Non-Fast-Forward Merge
 $mergeMessage = "feat: release milestone $targetBranch into main"
 Write-Log "Merging $targetBranch into main (--no-ff)..." -Level "INFO"
-$mergeOutput = (git merge --no-ff $targetBranch -m $mergeMessage) 2>&1
+$mergeRes = Invoke-Git "merge --no-ff $targetBranch -m `"$mergeMessage`""
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "Merge failed with error code $LASTEXITCODE. Output:`n$mergeOutput" -Level "ERROR"
+if ($mergeRes.ExitCode -ne 0) {
+    Write-Log "Merge failed with error code $($mergeRes.ExitCode). Output:`n$($mergeRes.Output)" -Level "ERROR"
     Write-Log "Aborting merge to return working tree to clean state..." -Level "WARN"
-    git merge --abort 2>&1 | Out-Null
+    Invoke-Git "merge --abort" | Out-Null
     exit 1
 }
 Write-Log "Merge of $targetBranch into main completed successfully." -Level "SUCCESS"
 
 # Step 6: Check Git Remote and Push (Local-First Architecture)
 Write-Log "Checking for configured git remotes..." -Level "INFO"
-$remotes = (git remote) 2>&1
-if ($remotes -contains "origin") {
+$remoteRes = Invoke-Git "remote"
+if ($remoteRes.Output -match "\borigin\b") {
     Write-Log "Remote 'origin' detected. Pushing main branch to origin..." -Level "INFO"
-    $pushOutput = (git push origin main) 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Log "Warning: Could not push to remote origin (offline or remote unreachable). Continuing in Local-First mode. Details: $pushOutput" -Level "WARN"
+    $pushRes = Invoke-Git "push origin main"
+    if ($pushRes.ExitCode -ne 0) {
+        Write-Log "Warning: Could not push to remote origin (offline or remote unreachable). Continuing in Local-First mode. Details: $($pushRes.Output)" -Level "WARN"
     } else {
         Write-Log "Successfully pushed main branch to origin." -Level "SUCCESS"
     }
