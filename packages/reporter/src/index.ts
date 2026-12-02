@@ -343,6 +343,14 @@ export class PlaywrightOfflineReporter implements Reporter {
           uiTemplate = this.options.uiTemplate;
         }
       }
+      if (!uiTemplate) {
+        try {
+          const mod = require('./uiTemplate');
+          uiTemplate = mod.uiTemplate;
+        } catch {
+          // fallback to default in ChunkedHtmlAssembler
+        }
+      }
 
       if (!this.outputFilePath) {
         const now = new Date();
