@@ -12,8 +12,9 @@ import path from 'path';
 import type { OfflineReportDatabase as OfflineReportDatabaseType } from './database/OfflineReportDatabase';
 import type { MediaOptimizer as MediaOptimizerType } from './MediaOptimizer';
 import { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry } from './TraceExtractor';
+import { TraceSkeletonBuilder } from './TraceSkeletonBuilder';
 
-export { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry };
+export { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry, TraceSkeletonBuilder };
 
 /**
  * Structural subset of Playwright's `TestInfo` / `TestStepInfo` used by report helpers.
@@ -339,6 +340,14 @@ export class PlaywrightOfflineReporter implements Reporter {
         if (typeof source === 'string' && !fs.existsSync(source)) continue;
         const categorized = TraceExtractor.extractAndCategorize(source);
         this.deduplicateAndStoreTraceResources(categorized);
+
+        // Generate compact skeleton zip and save to attachments table
+        const skeletonZipBuffer = TraceSkeletonBuilder.createSkeletonZip(
+          categorized,
+          this.options.mode || 'lightweight'
+        );
+        this.db.insertAttachment(item.testRowId, 'trace', 'application/zip', skeletonZipBuffer);
+
         processedTraces.set(item.testRowId, categorized);
       } catch (err) {
         console.warn(`[PlaywrightOfflineReporter] Failed to extract trace for testRowId ${item.testRowId}:`, err);
