@@ -4,6 +4,7 @@ import { CollapsibleChip } from './common/CollapsibleChip';
 import { StatusIcon } from './common/StatusIcon';
 import { TestStepNode } from './test-details/TestStepNode';
 import { AttachmentViewer } from './test-details/AttachmentViewer';
+import { ReportViewBlock } from './ReportViewBlock';
 import { useTestDetails, LogItem } from '../hooks/useTestDetails';
 import { copyToClipboard } from '../utils/clipboard';
 
@@ -162,6 +163,47 @@ export const TestDetailView: React.FC<TestDetailViewProps> = ({ test, query, onC
   const activeAttempt = attempts.find((a) => a.id === activeAttemptId);
   const parsedTags = activeAttempt?.tags ? (JSON.parse(activeAttempt.tags) as string[]) : [];
 
+  const isViewAttachment = (name: string) =>
+    name === 'orf-view' ||
+    name.startsWith('orf-view-') ||
+    name === 'report-view' ||
+    name.startsWith('report-view-');
+
+  const isDataAttachment = (name: string) =>
+    name === 'orf-data' ||
+    name.startsWith('orf-data-') ||
+    name === 'report-data' ||
+    name.startsWith('report-data-');
+
+  const viewAttachments = React.useMemo(
+    () => attachments.filter((a) => isViewAttachment(a.name)),
+    [attachments]
+  );
+
+  const dataAttachments = React.useMemo(
+    () => attachments.filter((a) => isDataAttachment(a.name)),
+    [attachments]
+  );
+
+  const combinedData = React.useMemo(() => {
+    const result: Record<string, any> = {};
+    for (const att of dataAttachments) {
+      if (!att.body) continue;
+      try {
+        const text = typeof att.body === 'string' ? att.body : new TextDecoder().decode(att.body);
+        const parsed = JSON.parse(text);
+        if (typeof parsed === 'object' && parsed !== null) {
+          Object.assign(result, parsed);
+          const cleanName = att.name.replace(/^(orf-data-|report-data-|orf-data|report-data)/, '');
+          if (cleanName) {
+            result[cleanName] = parsed;
+          }
+        }
+      } catch {}
+    }
+    return result;
+  }, [dataAttachments]);
+
   return (
     <div
       className="test-case-column"
@@ -291,6 +333,34 @@ export const TestDetailView: React.FC<TestDetailViewProps> = ({ test, query, onC
 
             {/* Console Logs */}
             {logs.length > 0 && <ConsoleLogsBlock logs={logs} />}
+
+            {/* Custom Report Views */}
+            {viewAttachments.length > 0 && (
+              <CollapsibleChip
+                id="test-custom-views-block"
+                title={`Custom Report Views (${viewAttachments.length})`}
+                defaultExpanded={true}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {viewAttachments.map((att) => {
+                    const text = att.body
+                      ? typeof att.body === 'string'
+                        ? att.body
+                        : new TextDecoder().decode(att.body)
+                      : '';
+                    const title = att.name.replace(/^(orf-view-|report-view-)/, '');
+                    return (
+                      <ReportViewBlock
+                        key={att.id}
+                        title={title !== 'orf-view' && title !== 'report-view' ? title : undefined}
+                        content={text}
+                        data={combinedData}
+                      />
+                    );
+                  })}
+                </div>
+              </CollapsibleChip>
+            )}
 
             {/* Interactive Attachments */}
             {attachments.length > 0 && (
