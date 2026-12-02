@@ -13,11 +13,13 @@ export class OfflineReportDatabase {
   private insertLogStmt: Database.Statement;
   private insertAttachmentStmt: Database.Statement;
   private insertTraceResourceStmt: Database.Statement;
+  private selectTraceResourceStmt: Database.Statement;
 
   // In-memory caches for dictionary tables (O(1) lookups)
   private projectCache = new Map<string, number>();
   private fileCache = new Map<string, number>();
   private errorCache = new Map<string, number>();
+  private traceResourceCache = new Set<string>();
 
   constructor(dbPath: string) {
     this.db = initializeDatabase(dbPath);
@@ -49,6 +51,10 @@ export class OfflineReportDatabase {
     this.insertTraceResourceStmt = this.db.prepare(`
       INSERT OR IGNORE INTO trace_resources (sha1, body)
       VALUES (?, ?)
+    `);
+
+    this.selectTraceResourceStmt = this.db.prepare(`
+      SELECT body FROM trace_resources WHERE sha1 = ?
     `);
   }
 
@@ -150,6 +156,23 @@ export class OfflineReportDatabase {
   }
 
   public insertTraceResource(sha1: string, body: Buffer): void {
+    if (this.traceResourceCache.has(sha1)) return;
     this.insertTraceResourceStmt.run(sha1, body);
+    this.traceResourceCache.add(sha1);
+  }
+
+  public hasTraceResource(sha1: string): boolean {
+    if (this.traceResourceCache.has(sha1)) return true;
+    const row = this.selectTraceResourceStmt.get(sha1);
+    if (row) {
+      this.traceResourceCache.add(sha1);
+      return true;
+    }
+    return false;
+  }
+
+  public getTraceResource(sha1: string): Buffer | null {
+    const row = this.selectTraceResourceStmt.get(sha1) as { body: Buffer } | undefined;
+    return row ? row.body : null;
   }
 }
