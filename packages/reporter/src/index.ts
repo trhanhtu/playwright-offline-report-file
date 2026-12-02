@@ -14,6 +14,7 @@ import type { MediaOptimizer as MediaOptimizerType } from './MediaOptimizer';
 import { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry } from './TraceExtractor';
 import { TraceSkeletonBuilder } from './TraceSkeletonBuilder';
 import { TraceDegradationEngine, type DegradationResult } from './TraceDegradationEngine';
+import { ChunkedHtmlAssembler, type OfflineReportState } from './ChunkedHtmlAssembler';
 
 export {
   TraceExtractor,
@@ -23,6 +24,8 @@ export {
   TraceSkeletonBuilder,
   TraceDegradationEngine,
   type DegradationResult,
+  ChunkedHtmlAssembler,
+  type OfflineReportState,
 };
 
 /**
