@@ -28,7 +28,16 @@ export function NetworkDetailPanel({
   linkRegistry,
   onJumpToEvent,
 }: NetworkDetailPanelProps) {
-  const { handleCopyCurl, handleCopyMarkdown, copiedCurl, copiedMd } = useDetailPanelActions(
+  const {
+    handleCopyCurl,
+    handleCopyFetch,
+    handleCopyPlaywright,
+    handleCopyMarkdown,
+    copiedCurl,
+    copiedFetch,
+    copiedPlaywright,
+    copiedMd,
+  } = useDetailPanelActions(
     evt,
     requestBodyCache,
     responseBodyCache,
@@ -89,7 +98,7 @@ export function NetworkDetailPanel({
             })}
           </div>
         </div>
-        <div style={{ display: 'flex', height: '100%', alignItems: 'center', paddingRight: '10px', gap: '8px' }}>
+        <div style={{ display: 'flex', height: '100%', alignItems: 'center', paddingRight: '10px', gap: '6px' }}>
           <button 
             onClick={handleCopyCurl} 
             title="Copy as cURL" 
@@ -106,6 +115,40 @@ export function NetworkDetailPanel({
             }}
           >
             {copiedCurl ? 'Copied!' : 'cURL'}
+          </button>
+          <button 
+            onClick={handleCopyFetch} 
+            title="Copy as Fetch code" 
+            style={{ 
+              background: copiedFetch ? 'var(--color-success-subtle, rgba(63, 185, 80, 0.15))' : 'none', 
+              border: `1px solid ${copiedFetch ? 'var(--color-success-fg, #3fb950)' : 'var(--color-border-default, #30363d)'}`, 
+              borderRadius: '4px', 
+              cursor: 'pointer', 
+              padding: '2px 8px', 
+              fontSize: '11px', 
+              color: copiedFetch ? 'var(--color-success-fg, #3fb950)' : 'var(--color-fg-muted, #8b949e)',
+              fontWeight: copiedFetch ? 600 : 'normal',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            {copiedFetch ? 'Copied!' : 'Fetch'}
+          </button>
+          <button 
+            onClick={handleCopyPlaywright} 
+            title="Copy as Playwright API request" 
+            style={{ 
+              background: copiedPlaywright ? 'var(--color-success-subtle, rgba(63, 185, 80, 0.15))' : 'none', 
+              border: `1px solid ${copiedPlaywright ? 'var(--color-success-fg, #3fb950)' : 'var(--color-border-default, #30363d)'}`, 
+              borderRadius: '4px', 
+              cursor: 'pointer', 
+              padding: '2px 8px', 
+              fontSize: '11px', 
+              color: copiedPlaywright ? 'var(--color-success-fg, #3fb950)' : 'var(--color-fg-muted, #8b949e)',
+              fontWeight: copiedPlaywright ? 600 : 'normal',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            {copiedPlaywright ? 'Copied!' : 'Playwright'}
           </button>
           <button 
             onClick={handleCopyMarkdown} 

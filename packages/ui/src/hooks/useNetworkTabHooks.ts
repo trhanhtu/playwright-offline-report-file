@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback } from 'react';
 import { useJsFilter } from './useJsFilter';
 import { useHash } from './useHash';
 import { copyToClipboard } from '../utils/clipboard';
+import { formatFetchRequest, formatPlaywrightRequest } from './useNetworkScriptGenerator';
 
 // ── Private helpers ────────────────────────────────────────────────────────
 
@@ -16,16 +17,24 @@ function matchesTypeFilter(mime: string, filterType: string): boolean {
   return true;
 }
 
+async function getRequestBodyText(
+  evt: any,
+  requestBodyCache: any,
+  getRawBodyText: (sha1: string | null) => Promise<string | null>,
+): Promise<string | null> {
+  return evt.requestBody ?? await (
+    requestBodyCache?.text
+      ? Promise.resolve(requestBodyCache.text)
+      : getRawBodyText(evt.requestBodySha1)
+  );
+}
+
 async function buildCurlCommand(
   evt: any,
   requestBodyCache: any,
   getRawBodyText: (sha1: string | null) => Promise<string | null>,
 ): Promise<string> {
-  const bodyStr = evt.requestBody ?? await (
-    requestBodyCache?.text
-      ? Promise.resolve(requestBodyCache.text)
-      : getRawBodyText(evt.requestBodySha1)
-  );
+  const bodyStr = await getRequestBodyText(evt, requestBodyCache, getRawBodyText);
   let curl = `curl '${evt.url}' \\\n`;
   if (evt.method && evt.method !== 'GET') curl += `  -X '${evt.method}' \\\n`;
   (evt.requestHeaders || []).forEach((h: { name: string; value: string }) => {
@@ -87,6 +96,8 @@ export function useDetailPanelActions(
   getRawBodyText: (sha1: string | null) => Promise<string | null>,
 ) {
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [copiedFetch, setCopiedFetch] = useState(false);
+  const [copiedPlaywright, setCopiedPlaywright] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
 
   const handleCopyCurl = useCallback(async () => {
@@ -95,6 +106,24 @@ export function useDetailPanelActions(
     if (!success) return;
     setCopiedCurl(true);
     setTimeout(() => setCopiedCurl(false), 1200);
+  }, [evt, requestBodyCache, getRawBodyText]);
+
+  const handleCopyFetch = useCallback(async () => {
+    const bodyStr = await getRequestBodyText(evt, requestBodyCache, getRawBodyText);
+    const fetchCode = formatFetchRequest(evt, bodyStr).trim();
+    const success = await copyToClipboard(fetchCode);
+    if (!success) return;
+    setCopiedFetch(true);
+    setTimeout(() => setCopiedFetch(false), 1200);
+  }, [evt, requestBodyCache, getRawBodyText]);
+
+  const handleCopyPlaywright = useCallback(async () => {
+    const bodyStr = await getRequestBodyText(evt, requestBodyCache, getRawBodyText);
+    const pwCode = formatPlaywrightRequest(evt, bodyStr).trim();
+    const success = await copyToClipboard(pwCode);
+    if (!success) return;
+    setCopiedPlaywright(true);
+    setTimeout(() => setCopiedPlaywright(false), 1200);
   }, [evt, requestBodyCache, getRawBodyText]);
 
   const handleCopyMarkdown = useCallback(async () => {
@@ -107,5 +136,14 @@ export function useDetailPanelActions(
     setTimeout(() => setCopiedMd(false), 1200);
   }, [evt, requestBodyCache, responseBodyCache, getRawBodyText]);
 
-  return { handleCopyCurl, handleCopyMarkdown, copiedCurl, copiedMd };
+  return {
+    handleCopyCurl,
+    handleCopyFetch,
+    handleCopyPlaywright,
+    handleCopyMarkdown,
+    copiedCurl,
+    copiedFetch,
+    copiedPlaywright,
+    copiedMd,
+  };
 }
