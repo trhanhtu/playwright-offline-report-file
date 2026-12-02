@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNetworkFilter } from '../../hooks/useNetworkTabHooks';
 import { useNetworkPhase } from '../../hooks/useNetworkPhase';
 import { useNetworkBodyLoader } from '../../hooks/useNetworkBodyLoader';
 import { useNetworkGrouping, findGroupForEvent } from '../../hooks/useNetworkGrouping';
 import { useNetworkState } from '../../hooks/useNetworkState';
+import { useNetworkLinks } from '../../hooks/useNetworkLinks';
 
 import { NetworkFilterBar } from './network/NetworkFilterBar';
 import { NetworkEventList } from './network/NetworkEventList';
 import { NetworkDetailPanel } from './network/NetworkDetailPanel';
+import { NetworkFlowView } from './network/NetworkFlowView';
 
 export interface NetworkTabProps {
   networkEvents: any[];
@@ -30,10 +32,15 @@ export const NetworkTab = ({ networkEvents, zip, queryResource, selectedAction, 
     expandedGroups, 
     handleSelectEvent, 
     expandGroup,
+    expandGroupAndSelect,
     closeDetailPanel 
   } = useNetworkState(networkEvents);
 
   const groupedFiltered = useNetworkGrouping(filtered, expandedGroups);
+  const linkRegistry = useNetworkLinks(networkEvents);
+  const hasXLinks = Object.keys(linkRegistry.localLinks).length > 0 || Object.keys(linkRegistry.globalVariables).length > 0;
+  const [viewMode, setViewMode] = useState<'list' | 'flow'>('list');
+  const effectiveViewMode = hasXLinks ? viewMode : 'list';
 
   useEffect(() => {
     if (!selectedAction) return;
@@ -47,6 +54,22 @@ export const NetworkTab = ({ networkEvents, zip, queryResource, selectedAction, 
     if (!groupId) return;
     expandGroup(groupId);
   }, [selectedAction, networkEvents, filtered, expandGroup]);
+
+  const jumpToEvent = (eventId: string) => {
+    const target = networkEvents.find(e => e.id === eventId);
+    if (!target) return;
+
+    const isFilteredOut = !filtered.some(e => e.id === eventId);
+    if (isFilteredOut) {
+      clear();
+      setFilterType('All');
+    }
+
+    const currentFiltered = isFilteredOut ? networkEvents : filtered;
+    const groupId = findGroupForEvent(currentFiltered, eventId);
+    setViewMode('list');
+    expandGroupAndSelect(eventId, groupId || undefined);
+  };
 
   const { responseBodyCache, requestBodyCache, getRawBodyText } = useNetworkBodyLoader({
     selectedNetworkEvent,
@@ -74,28 +97,45 @@ export const NetworkTab = ({ networkEvents, zip, queryResource, selectedAction, 
         networkEvents={networkEvents}
         onExprChange={handleChange}
         onExprClear={clear}
+        hasXLinks={hasXLinks}
+        viewMode={effectiveViewMode}
+        setViewMode={setViewMode}
       />
       <div className="hbox" style={{ overflow: 'hidden', border: '1px solid var(--color-border-default, #30363d)', borderRadius: '6px', background: 'var(--color-canvas-default, #0d1117)', flex: 1, minHeight: 0, display: 'flex' }}>
-        <NetworkEventList
-          events={groupedFiltered}
-          selectedEvent={selectedNetworkEvent}
-          selectedAction={selectedAction}
-          actions={actions}
-          hookRanges={hookRanges}
-          onSelect={handleSelectEvent}
-          onSetSelectedAction={setSelectedAction}
-          onJumpToAction={onJumpToAction}
-        />
-        {selectedNetworkEvent && (
-          <NetworkDetailPanel
-            evt={selectedNetworkEvent}
-            networkDetailTab={networkDetailTab}
-            setNetworkDetailTab={setNetworkDetailTab}
-            onClose={closeDetailPanel}
-            responseBodyCache={responseBodyCache}
-            requestBodyCache={requestBodyCache}
-            getRawBodyText={getRawBodyText}
+        {effectiveViewMode === 'flow' ? (
+          <NetworkFlowView
+            networkEvents={networkEvents}
+            filteredEvents={filtered}
+            linkRegistry={linkRegistry}
+            onSelectEvent={jumpToEvent}
+            onResetFilter={() => { clear(); setFilterType('All'); }}
           />
+        ) : (
+          <>
+            <NetworkEventList
+              events={groupedFiltered}
+              selectedEvent={selectedNetworkEvent}
+              selectedAction={selectedAction}
+              actions={actions}
+              hookRanges={hookRanges}
+              onSelect={handleSelectEvent}
+              onSetSelectedAction={setSelectedAction}
+              onJumpToAction={onJumpToAction}
+            />
+            {selectedNetworkEvent && (
+              <NetworkDetailPanel
+                evt={selectedNetworkEvent}
+                networkDetailTab={networkDetailTab}
+                setNetworkDetailTab={setNetworkDetailTab}
+                onClose={closeDetailPanel}
+                responseBodyCache={responseBodyCache}
+                requestBodyCache={requestBodyCache}
+                getRawBodyText={getRawBodyText}
+                linkRegistry={linkRegistry}
+                onJumpToEvent={jumpToEvent}
+              />
+            )}
+          </>
         )}
       </div>
     </div>

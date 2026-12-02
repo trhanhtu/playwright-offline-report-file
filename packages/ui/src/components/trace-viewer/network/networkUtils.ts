@@ -22,8 +22,8 @@ export const COLUMNS: [string, string][] = [
   ['100px', 'Duration'], ['70px', 'Size'],
 ];
 
-export const DETAIL_TABS = ['headers', 'payload', 'response', 'params'] as const;
-export type DetailTab = typeof DETAIL_TABS[number] | 'variables';
+export const DETAIL_TABS = ['headers', 'payload', 'response', 'params', 'variables'] as const;
+export type DetailTab = typeof DETAIL_TABS[number];
 
 function safeParseUrl(url: string): URL | null {
   try {

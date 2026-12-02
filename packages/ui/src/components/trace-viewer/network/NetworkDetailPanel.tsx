@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
 import { useDetailPanelActions } from '../../../hooks/useNetworkTabHooks';
 import { DETAIL_TABS, type DetailTab } from './networkUtils';
 import { HeadersPanel, PayloadPanel, BodyView, QueryParamsPanel } from './NetworkSubPanels';
+import { VariablesPanel } from './VariablesPanel';
+import type { NetworkLinksRegistry } from '../../../hooks/useNetworkLinks';
 
 export interface NetworkDetailPanelProps {
   evt: any;
@@ -10,7 +13,7 @@ export interface NetworkDetailPanelProps {
   responseBodyCache: any;
   requestBodyCache: any;
   getRawBodyText: (sha1: string | null) => Promise<string | null>;
-  linkRegistry?: any;
+  linkRegistry?: NetworkLinksRegistry;
   onJumpToEvent?: (eventId: string) => void;
 }
 
@@ -22,6 +25,8 @@ export function NetworkDetailPanel({
   responseBodyCache,
   requestBodyCache,
   getRawBodyText,
+  linkRegistry,
+  onJumpToEvent,
 }: NetworkDetailPanelProps) {
   const { handleCopyCurl, handleCopyMarkdown, copiedCurl, copiedMd } = useDetailPanelActions(
     evt,
@@ -29,6 +34,27 @@ export function NetworkDetailPanel({
     responseBodyCache,
     getRawBodyText,
   );
+
+  const localVars = linkRegistry?.localLinks[evt.id] || [];
+  let globalCount = 0;
+  if (linkRegistry) {
+    for (const occs of Object.values(linkRegistry.globalVariables)) {
+      if (occs.some(o => o.eventId === evt.id)) {
+        globalCount++;
+      }
+    }
+  }
+  const totalCount = localVars.length + globalCount;
+
+  useEffect(() => {
+    const handleExpand = () => {
+      setNetworkDetailTab('variables');
+    };
+    window.addEventListener('expand-link-summary', handleExpand);
+    return () => {
+      window.removeEventListener('expand-link-summary', handleExpand);
+    };
+  }, [setNetworkDetailTab]);
 
   return (
     <div className="vbox" style={{ flex: '0 0 50%', borderLeft: '1px solid var(--color-border-default, #30363d)', overflow: 'hidden', minHeight: 0, height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -38,7 +64,10 @@ export function NetworkDetailPanel({
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-fg-muted, #8b949e)', padding: '6px 10px', fontSize: '16px' }} title="Close">✕</button>
           <div style={{ display: 'flex', height: '100%' }}>
             {DETAIL_TABS.map(tab => {
-              const label = tab === 'params' ? 'Query Parameters' : tab.charAt(0).toUpperCase() + tab.slice(1);
+              let label: string = tab === 'params' ? 'Params' : tab.charAt(0).toUpperCase() + tab.slice(1);
+              if (tab === 'variables' && totalCount > 0) {
+                label = `Variables (${totalCount})`;
+              }
               const isSelected = networkDetailTab === tab;
               return (
                 <div 
@@ -101,13 +130,20 @@ export function NetworkDetailPanel({
       {/* Scrollable content */}
       <div style={{ flex: 1, overflow: 'auto', minHeight: 0, background: 'var(--color-canvas-default, #0d1117)' }}>
         {networkDetailTab === 'headers' && <HeadersPanel evt={evt} />}
-        {networkDetailTab === 'payload' && <PayloadPanel evt={evt} requestBodyCache={requestBodyCache} kind="request" />}
+        {networkDetailTab === 'payload' && <PayloadPanel evt={evt} requestBodyCache={requestBodyCache} kind="request" linkRegistry={linkRegistry} />}
         {networkDetailTab === 'response' && (
           <div style={{ padding: '15px' }}>
-            <BodyView cache={responseBodyCache} kind="response" />
+            <BodyView evt={evt} cache={responseBodyCache} kind="response" linkRegistry={linkRegistry} />
           </div>
         )}
-        {networkDetailTab === 'params' && <QueryParamsPanel evt={evt} />}
+        {networkDetailTab === 'params' && <QueryParamsPanel evt={evt} linkRegistry={linkRegistry} />}
+        {networkDetailTab === 'variables' && (
+          <VariablesPanel 
+            evt={evt} 
+            linkRegistry={linkRegistry} 
+            onJumpToEvent={onJumpToEvent} 
+          />
+        )}
       </div>
     </div>
   );
