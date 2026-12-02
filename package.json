@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=playwright-offline-viewer && npm run build --workspace=playwright-offline-reporter",
-    "test": "npm run test --workspaces --if-present"
+    "test": "ts-node tests/reporter.test.ts"
   },
   "dependencies": {
     "adm-zip": "^0.6.0",
