@@ -1,0 +1,32 @@
+{
+  "name": "playwright-offline-reporter",
+  "version": "1.0.0",
+  "description": "A Playwright reporter that bundles all test results, traces, and attachments into a single, highly compressed offline HTML file.",
+  "author": "Tu Tran <tr.ho.anh.tu@gmail.com>",
+  "license": "MIT",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.0",
+    "better-sqlite3": "^12.10.0",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "@types/adm-zip": "^0.5.8",
+    "@types/better-sqlite3": "^7.6.9",
+    "@types/node": "^20.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.30.0"
+  }
+}
