@@ -133,6 +133,60 @@ export class PlaywrightOfflineReporter implements Reporter {
     };
     this.db = new OfflineReportDatabase(this.tempDbPath);
   }
+
+  async onTestEnd(test: TestCase, result: TestResult): Promise<void> {
+    // 1. Resolve dictionary IDs
+    const projectId = this.db.getProjectId(test.parent.project()?.name || 'unknown');
+    const fileId = this.db.getFileId(this.normalizePath(test.location.file));
+    const errorId = result.error?.message ? this.db.getErrorId(result.error.message) : null;
+    const stackTrace = result.error?.stack || null;
+
+    // 2. Insert Test Record
+    const tags = test.tags && test.tags.length > 0 ? JSON.stringify(test.tags) : null;
+    const testUid = test.id || null;
+    const lock = (test as any).lock || null;
+    const testRowId = this.db.insertTest(
+      test.title,
+      result.status,
+      result.duration,
+      result.retry,
+      projectId,
+      fileId,
+      errorId,
+      stackTrace,
+      tags,
+      testUid,
+      lock
+    );
+
+    // 3. Insert Steps Recursively
+    this.insertStepsRecursive(testRowId, null, result.steps);
+  }
+
+  private insertStepsRecursive(
+    testRowId: number,
+    parentStepRowId: number | null,
+    steps: TestStep[]
+  ): void {
+    for (const step of steps) {
+      const errorId = step.error?.message ? this.db.getErrorId(step.error.message) : null;
+      const subtitle = (step as any).subtitle || null;
+      const params = (step as any).params ? JSON.stringify((step as any).params) : null;
+      const stepRowId = this.db.insertStep(
+        testRowId,
+        parentStepRowId,
+        step.title,
+        step.duration,
+        errorId,
+        subtitle,
+        params
+      );
+
+      if (step.steps && step.steps.length > 0) {
+        this.insertStepsRecursive(testRowId, stepRowId, step.steps);
+      }
+    }
+  }
 }
 
 export default PlaywrightOfflineReporter;
