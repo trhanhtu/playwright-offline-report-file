@@ -10,6 +10,7 @@ import type {
 import fs from 'fs';
 import path from 'path';
 import type { OfflineReportDatabase as OfflineReportDatabaseType } from './database/OfflineReportDatabase';
+import type { MediaOptimizer as MediaOptimizerType } from './MediaOptimizer';
 
 /**
  * Structural subset of Playwright's `TestInfo` / `TestStepInfo` used by report helpers.
@@ -86,6 +87,12 @@ export class PlaywrightOfflineReporter implements Reporter {
   private options: OfflineReporterOptions;
   private projectRoot: string = process.cwd();
 
+  // In-memory log aggregator per test to avoid aggressive disk I/O for stdout/stderr
+  private logAggregator = new Map<string, { stdout: string[]; stderr: string[] }>();
+
+  // Queue traces to be processed in onEnd to avoid EBUSY file locks
+  private traceQueue: { testRowId: number; name: string; path: string }[] = [];
+
   constructor(options: OfflineReporterOptions = {}) {
     this.options = {
       mode: 'lightweight',
@@ -134,7 +141,29 @@ export class PlaywrightOfflineReporter implements Reporter {
     this.db = new OfflineReportDatabase(this.tempDbPath);
   }
 
+  onStdOut(chunk: string | Buffer, test: void | TestCase, result: void | TestResult): void {
+    if (!test || !result) return;
+    this.aggregateLog(test.id, 'stdout', chunk.toString());
+  }
+
+  onStdErr(chunk: string | Buffer, test: void | TestCase, result: void | TestResult): void {
+    if (!test || !result) return;
+    this.aggregateLog(test.id, 'stderr', chunk.toString());
+  }
+
+  private aggregateLog(testId: string, stream: 'stdout' | 'stderr', text: string): void {
+    if (!this.logAggregator.has(testId)) {
+      this.logAggregator.set(testId, { stdout: [], stderr: [] });
+    }
+    this.logAggregator.get(testId)![stream].push(text);
+  }
+
   async onTestEnd(test: TestCase, result: TestResult): Promise<void> {
+    const { MediaOptimizer } = require('./MediaOptimizer') as {
+      MediaOptimizer: typeof MediaOptimizerType;
+    };
+    await MediaOptimizer.init();
+
     // 1. Resolve dictionary IDs
     const projectId = this.db.getProjectId(test.parent.project()?.name || 'unknown');
     const fileId = this.db.getFileId(this.normalizePath(test.location.file));
@@ -161,6 +190,84 @@ export class PlaywrightOfflineReporter implements Reporter {
 
     // 3. Insert Steps Recursively
     this.insertStepsRecursive(testRowId, null, result.steps);
+
+    // 4. Insert Aggregated Logs from RAM buffer
+    const logs = this.logAggregator.get(test.id);
+    if (logs) {
+      if (logs.stdout.length > 0) {
+        this.db.insertLog(testRowId, 'stdout', logs.stdout.join(''));
+      }
+      if (logs.stderr.length > 0) {
+        this.db.insertLog(testRowId, 'stderr', logs.stderr.join(''));
+      }
+      this.logAggregator.delete(test.id);
+    }
+
+    // 5. Insert Attachments with budget and tombstone handling
+    const screenshotBudget = this.options.screenshotBudget ?? 1;
+    const screenshots = result.attachments.filter(a => a.contentType.startsWith('image/'));
+    const keepScreenshots = new Set(screenshots.slice(-Math.max(screenshotBudget, 0)));
+    const maxSize = parseBytes(this.options.tombstoneMaxSize || '5mb');
+    const blacklist = this.options.tombstoneBlacklist || [];
+
+    for (const attachment of result.attachments) {
+      if (
+        this.options.mode === 'discard-attachments' &&
+        (attachment.contentType.startsWith('image/') || attachment.name === 'trace')
+      ) {
+        continue;
+      }
+
+      if (attachment.contentType.startsWith('image/') && !keepScreenshots.has(attachment)) {
+        continue;
+      }
+
+      if (attachment.name === 'trace' && attachment.path && attachment.path.endsWith('.zip')) {
+        this.traceQueue.push({ testRowId: testRowId, name: attachment.name, path: attachment.path });
+        continue;
+      }
+
+      let body: Buffer | null = null;
+      if (attachment.body) {
+        body = attachment.body;
+      } else if (attachment.path && fs.existsSync(attachment.path)) {
+        body = fs.readFileSync(attachment.path);
+      }
+
+      const isReportAttachment =
+        attachment.name === 'report-data' ||
+        attachment.name.startsWith('report-data-') ||
+        attachment.name === 'report-view' ||
+        attachment.name.startsWith('report-view-');
+      const isBlacklisted =
+        !isReportAttachment &&
+        blacklist.some(b => attachment.contentType === b || attachment.name.endsWith(b));
+
+      if (body && (body.length > maxSize || isBlacklisted)) {
+        if (this.options.mode === 'cloud-upload' && this.options.tombstoneUploader) {
+          try {
+            const url = await this.options.tombstoneUploader(attachment.name, body);
+            this.db.insertAttachment(testRowId, attachment.name, 'text/uri-list', Buffer.from(url));
+            continue;
+          } catch (e) {
+            console.error(`Cloud upload failed for ${attachment.name}:`, e);
+          }
+        }
+        const tombstoneMessage = `[Attachment omitted: ${attachment.name} exceeded limits or matched blacklist]`;
+        this.db.insertAttachment(testRowId, attachment.name, 'text/plain', Buffer.from(tombstoneMessage));
+      } else if (body) {
+        let finalBody = body;
+        let finalContentType = attachment.contentType;
+
+        if (finalContentType.startsWith('image/')) {
+          const conversion = await MediaOptimizer.convertToWebP(body);
+          finalBody = conversion.buffer;
+          finalContentType = conversion.mime;
+        }
+
+        this.db.insertAttachment(testRowId, attachment.name, finalContentType, finalBody);
+      }
+    }
   }
 
   private insertStepsRecursive(
