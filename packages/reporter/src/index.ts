@@ -11,6 +11,9 @@ import fs from 'fs';
 import path from 'path';
 import type { OfflineReportDatabase as OfflineReportDatabaseType } from './database/OfflineReportDatabase';
 import type { MediaOptimizer as MediaOptimizerType } from './MediaOptimizer';
+import { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry } from './TraceExtractor';
+
+export { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry };
 
 /**
  * Structural subset of Playwright's `TestInfo` / `TestStepInfo` used by report helpers.
@@ -91,7 +94,7 @@ export class PlaywrightOfflineReporter implements Reporter {
   private logAggregator = new Map<string, { stdout: string[]; stderr: string[] }>();
 
   // Queue traces to be processed in onEnd to avoid EBUSY file locks
-  private traceQueue: { testRowId: number; name: string; path: string }[] = [];
+  private traceQueue: { testRowId: number; name: string; path?: string; body?: Buffer }[] = [];
 
   constructor(options: OfflineReporterOptions = {}) {
     this.options = {
@@ -222,8 +225,13 @@ export class PlaywrightOfflineReporter implements Reporter {
         continue;
       }
 
-      if (attachment.name === 'trace' && attachment.path && attachment.path.endsWith('.zip')) {
-        this.traceQueue.push({ testRowId: testRowId, name: attachment.name, path: attachment.path });
+      if (attachment.name === 'trace' && (attachment.path || attachment.body)) {
+        this.traceQueue.push({
+          testRowId: testRowId,
+          name: attachment.name,
+          path: attachment.path,
+          body: attachment.body,
+        });
         continue;
       }
 
@@ -293,6 +301,30 @@ export class PlaywrightOfflineReporter implements Reporter {
         this.insertStepsRecursive(testRowId, stepRowId, step.steps);
       }
     }
+  }
+
+  async onEnd(result?: FullResult): Promise<void> {
+    await this.processTraceQueue();
+  }
+
+  /**
+   * Processes the queued trace.zip files collected during onTestEnd.
+   * Defers extraction to onEnd to avoid Windows EBUSY file locks while Playwright writers are closing.
+   */
+  public async processTraceQueue(): Promise<Map<number, CategorizedTrace>> {
+    const processedTraces = new Map<number, CategorizedTrace>();
+    for (const item of this.traceQueue) {
+      try {
+        const source = item.path || item.body;
+        if (!source) continue;
+        if (typeof source === 'string' && !fs.existsSync(source)) continue;
+        const categorized = TraceExtractor.extractAndCategorize(source);
+        processedTraces.set(item.testRowId, categorized);
+      } catch (err) {
+        console.warn(`[PlaywrightOfflineReporter] Failed to extract trace for testRowId ${item.testRowId}:`, err);
+      }
+    }
+    return processedTraces;
   }
 }
 
