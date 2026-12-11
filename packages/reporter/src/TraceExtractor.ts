@@ -9,6 +9,7 @@ export interface CategorizedTraceResource {
 
 export interface CategorizedTraceEntry {
   name: string;
+  sha1: string;
   data: Buffer;
 }
 
@@ -54,7 +55,8 @@ export class TraceExtractor {
         normalizedName.endsWith('.mp4') ||
         normalizedName.endsWith('.ogv')
       ) {
-        categorized.screencasts.push({ name: normalizedName, data });
+        const sha1 = crypto.createHash('sha1').update(data).digest('hex');
+        categorized.screencasts.push({ name: normalizedName, sha1, data });
       } else if (normalizedName.startsWith('resources/')) {
         const baseName = normalizedName.slice('resources/'.length);
         const cleanSha1 = baseName.split('.')[0];
@@ -68,13 +70,17 @@ export class TraceExtractor {
           data,
         });
       } else if (normalizedName.startsWith('src/')) {
-        categorized.sources.push({ name: normalizedName, data });
+        const sha1 = crypto.createHash('sha1').update(data).digest('hex');
+        categorized.sources.push({ name: normalizedName, sha1, data });
       } else if (normalizedName.endsWith('.trace')) {
-        categorized.traces.push({ name: normalizedName, data });
+        const sha1 = crypto.createHash('sha1').update(data).digest('hex');
+        categorized.traces.push({ name: normalizedName, sha1, data });
       } else if (normalizedName.endsWith('.network')) {
-        categorized.networks.push({ name: normalizedName, data });
+        const sha1 = crypto.createHash('sha1').update(data).digest('hex');
+        categorized.networks.push({ name: normalizedName, sha1, data });
       } else {
-        categorized.others.push({ name: normalizedName, data });
+        const sha1 = crypto.createHash('sha1').update(data).digest('hex');
+        categorized.others.push({ name: normalizedName, sha1, data });
       }
     }
 

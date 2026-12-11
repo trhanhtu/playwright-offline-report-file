@@ -308,6 +308,25 @@ export class PlaywrightOfflineReporter implements Reporter {
   }
 
   /**
+   * Persists extracted trace assets (resources, source files, screencasts) into SQLite
+   * using SHA-1 Content-Addressed Storage to eliminate duplication across tests.
+   */
+  public deduplicateAndStoreTraceResources(categorized: CategorizedTrace): void {
+    // 1. Store resources/* by SHA-1
+    for (const res of categorized.resources) {
+      this.db.insertTraceResource(res.sha1, res.data);
+    }
+    // 2. Store src/* source files by SHA-1
+    for (const src of categorized.sources) {
+      this.db.insertTraceResource(src.sha1, src.data);
+    }
+    // 3. Store screencast videos by SHA-1
+    for (const sc of categorized.screencasts) {
+      this.db.insertTraceResource(sc.sha1, sc.data);
+    }
+  }
+
+  /**
    * Processes the queued trace.zip files collected during onTestEnd.
    * Defers extraction to onEnd to avoid Windows EBUSY file locks while Playwright writers are closing.
    */
@@ -319,6 +338,7 @@ export class PlaywrightOfflineReporter implements Reporter {
         if (!source) continue;
         if (typeof source === 'string' && !fs.existsSync(source)) continue;
         const categorized = TraceExtractor.extractAndCategorize(source);
+        this.deduplicateAndStoreTraceResources(categorized);
         processedTraces.set(item.testRowId, categorized);
       } catch (err) {
         console.warn(`[PlaywrightOfflineReporter] Failed to extract trace for testRowId ${item.testRowId}:`, err);
