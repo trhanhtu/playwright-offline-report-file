@@ -13,8 +13,17 @@ import type { OfflineReportDatabase as OfflineReportDatabaseType } from './datab
 import type { MediaOptimizer as MediaOptimizerType } from './MediaOptimizer';
 import { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry } from './TraceExtractor';
 import { TraceSkeletonBuilder } from './TraceSkeletonBuilder';
+import { TraceDegradationEngine, type DegradationResult } from './TraceDegradationEngine';
 
-export { TraceExtractor, type CategorizedTrace, type CategorizedTraceResource, type CategorizedTraceEntry, TraceSkeletonBuilder };
+export {
+  TraceExtractor,
+  type CategorizedTrace,
+  type CategorizedTraceResource,
+  type CategorizedTraceEntry,
+  TraceSkeletonBuilder,
+  TraceDegradationEngine,
+  type DegradationResult,
+};
 
 /**
  * Structural subset of Playwright's `TestInfo` / `TestStepInfo` used by report helpers.
@@ -341,12 +350,22 @@ export class PlaywrightOfflineReporter implements Reporter {
         const categorized = TraceExtractor.extractAndCategorize(source);
         this.deduplicateAndStoreTraceResources(categorized);
 
-        // Generate compact skeleton zip and save to attachments table
-        const skeletonZipBuffer = TraceSkeletonBuilder.createSkeletonZip(
-          categorized,
-          this.options.mode || 'lightweight'
-        );
-        this.db.insertAttachment(item.testRowId, 'trace', 'application/zip', skeletonZipBuffer);
+        // Generate compact skeleton zip with graceful degradation and save to attachments table
+        const maxTraceSize = parseBytes(this.options.tombstoneMaxSize || '5mb');
+        const degradationResult = TraceDegradationEngine.applyDegradation(categorized, {
+          maxTraceSize,
+          mode: this.options.mode || 'lightweight',
+        });
+
+        if (degradationResult.degradationLevel > 0) {
+          console.warn(
+            `[PlaywrightOfflineReporter] Trace for testRowId ${item.testRowId} exceeded limit. ` +
+            `Applied Level ${degradationResult.degradationLevel} degradation ` +
+            `(${degradationResult.originalSize} -> ${degradationResult.finalSize} bytes).`
+          );
+        }
+
+        this.db.insertAttachment(item.testRowId, 'trace', 'application/zip', degradationResult.buffer);
 
         processedTraces.set(item.testRowId, categorized);
       } catch (err) {
