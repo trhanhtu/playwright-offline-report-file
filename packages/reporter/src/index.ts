@@ -79,6 +79,7 @@ export async function attachReportView(
 export interface OfflineReporterOptions {
   mode?: 'lightweight' | 'retain-dom' | 'discard-attachments' | 'cloud-upload';
   outputFile?: string;
+  uiTemplate?: string;
   hotTierLimit?: number;
   screenshotBudget?: number;
   tombstoneBlacklist?: string[];
@@ -100,6 +101,7 @@ export function parseBytes(sizeStr: string): number {
 export class PlaywrightOfflineReporter implements Reporter {
   private db!: OfflineReportDatabaseType;
   private tempDbPath!: string;
+  private outputFilePath!: string;
   private options: OfflineReporterOptions;
   private projectRoot: string = process.cwd();
 
@@ -140,8 +142,8 @@ export class PlaywrightOfflineReporter implements Reporter {
     const localTime = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
     const timestamp = localTime.toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const defaultOutputFile = `playwright-report/offline-report-${timestamp}.html`;
-    const outputFile = path.resolve(process.cwd(), this.options.outputFile || defaultOutputFile);
-    const outputDir = path.dirname(outputFile);
+    this.outputFilePath = path.resolve(process.cwd(), this.options.outputFile || defaultOutputFile);
+    const outputDir = path.dirname(this.outputFilePath);
 
     if (!fs.existsSync(outputDir)) {
       fs.mkdirSync(outputDir, { recursive: true });
@@ -318,6 +320,68 @@ export class PlaywrightOfflineReporter implements Reporter {
 
   async onEnd(result?: FullResult): Promise<void> {
     await this.processTraceQueue();
+
+    if (this.db) {
+      this.db.close();
+    }
+
+    if (!this.tempDbPath || !fs.existsSync(this.tempDbPath)) {
+      return;
+    }
+
+    try {
+      const dbBuffer = fs.readFileSync(this.tempDbPath);
+      const uncompressedSize = dbBuffer.length;
+
+      const compressedDb = await ChunkedHtmlAssembler.compressDatabase(dbBuffer);
+
+      let uiTemplate: string | undefined;
+      if (this.options.uiTemplate) {
+        if (fs.existsSync(this.options.uiTemplate)) {
+          uiTemplate = fs.readFileSync(this.options.uiTemplate, 'utf8');
+        } else {
+          uiTemplate = this.options.uiTemplate;
+        }
+      }
+
+      if (!this.outputFilePath) {
+        const now = new Date();
+        const localTime = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+        const timestamp = localTime.toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        this.outputFilePath = path.resolve(process.cwd(), `playwright-report/offline-report-${timestamp}.html`);
+      }
+
+      const outputDir = path.dirname(this.outputFilePath);
+      if (!fs.existsSync(outputDir)) {
+        fs.mkdirSync(outputDir, { recursive: true });
+      }
+
+      const html = ChunkedHtmlAssembler.assembleHtml({
+        uiTemplate,
+        compressedDb,
+        uncompressedSize,
+        metadata: {
+          status: result?.status || 'unknown',
+          duration: result?.duration || 0,
+          mode: this.options.mode || 'lightweight',
+        },
+      });
+
+      fs.writeFileSync(this.outputFilePath, html, 'utf8');
+    } finally {
+      // Dọn dẹp file SQLite tạm
+      try {
+        if (fs.existsSync(this.tempDbPath)) {
+          fs.unlinkSync(this.tempDbPath);
+        }
+        const wal = `${this.tempDbPath}-wal`;
+        if (fs.existsSync(wal)) fs.unlinkSync(wal);
+        const shm = `${this.tempDbPath}-shm`;
+        if (fs.existsSync(shm)) fs.unlinkSync(shm);
+      } catch (cleanupErr) {
+        // Ignore cleanup failure on locked files
+      }
+    }
   }
 
   /**
