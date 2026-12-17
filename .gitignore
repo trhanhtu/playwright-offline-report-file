@@ -1,7 +1,9 @@
 node_modules/
 dist/
 temp-*.db
+package-lock.json
 *.html
+!packages/ui/index.html
 .daily-progress.json
 logs/
 *.log
