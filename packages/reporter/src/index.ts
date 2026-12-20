@@ -372,6 +372,7 @@ export class PlaywrightOfflineReporter implements Reporter {
           status: result?.status || 'unknown',
           duration: result?.duration || 0,
           mode: this.options.mode || 'lightweight',
+          projectRoot: this.projectRoot,
         },
       });
 
