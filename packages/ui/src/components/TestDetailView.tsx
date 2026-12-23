@@ -3,6 +3,7 @@ import { AnsiText } from './AnsiText';
 import { CollapsibleChip } from './common/CollapsibleChip';
 import { StatusIcon } from './common/StatusIcon';
 import { TestStepNode } from './test-details/TestStepNode';
+import { AttachmentViewer } from './test-details/AttachmentViewer';
 import { useTestDetails, LogItem } from '../hooks/useTestDetails';
 import { copyToClipboard } from '../utils/clipboard';
 
@@ -291,26 +292,17 @@ export const TestDetailView: React.FC<TestDetailViewProps> = ({ test, query, onC
             {/* Console Logs */}
             {logs.length > 0 && <ConsoleLogsBlock logs={logs} />}
 
-            {/* Attachments (placeholder in Day 20, enhanced in Day 21) */}
+            {/* Interactive Attachments */}
             {attachments.length > 0 && (
               <CollapsibleChip id="test-attachments-block" title={`Attachments (${attachments.length})`} defaultExpanded={true}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {attachments.map((att) => (
-                    <div
+                    <AttachmentViewer
                       key={att.id}
-                      style={{
-                        padding: '8px 12px',
-                        border: '1px solid var(--color-border-default)',
-                        borderRadius: '4px',
-                        background: 'var(--color-canvas-subtle)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <span style={{ fontWeight: 500 }}>{att.name}</span>
-                      <span style={{ fontSize: '12px', color: 'var(--color-fg-muted)' }}>{att.content_type}</span>
-                    </div>
+                      attachment={att}
+                      query={query}
+                      testTitle={test.title}
+                    />
                   ))}
                 </div>
               </CollapsibleChip>
