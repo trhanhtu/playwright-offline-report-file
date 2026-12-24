@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as fflate from 'fflate';
 import { copyToClipboard } from '../../utils/clipboard';
+import { NativeTraceViewer } from '../../NativeTraceViewer';
 
 export interface Attachment {
   id: number;
@@ -12,7 +13,79 @@ export interface Attachment {
 
 type Query = (sql: string, params?: any[]) => Promise<any[]>;
 
-// ── Pure Helpers ────────────────────────────────────────────────────────────
+// ── Pure Helpers ──────────────────────────────────────────────────────────
+
+const reconstructTrace = async (
+  query: Query,
+  attachmentId: number,
+  includeNetworkBodies: boolean,
+): Promise<Record<string, Uint8Array> | null> => {
+  const bRows = await query('SELECT body FROM attachments WHERE id = ?', [attachmentId]);
+  const bodyBytes = bRows[0]?.body;
+  if (!bodyBytes) return null;
+
+  const zip = fflate.unzipSync(bodyBytes);
+  if (!includeNetworkBodies) return zip;
+
+  const allSha1s = new Set<string>();
+  for (const [_, data] of Object.entries(zip)) {
+    const text = new TextDecoder().decode(data);
+    (text.match(/\b[a-f0-9]{40}\b/g) || []).forEach((m) => allSha1s.add(m));
+  }
+
+  const hashArray = Array.from(allSha1s);
+  const batchSize = 100;
+  for (let i = 0; i < hashArray.length; i += batchSize) {
+    const batch = hashArray.slice(i, i + batchSize);
+    const placeholders = batch.map(() => '?').join(',');
+    const rows = await query(`SELECT sha1, body FROM trace_resources WHERE sha1 IN (${placeholders})`, batch);
+    for (const row of rows) {
+      const normSha1 = (row.sha1 as string).replace(/\\/g, '/');
+      if (normSha1.startsWith('resources/')) {
+        zip[normSha1] = new Uint8Array(row.body);
+      } else if (normSha1.startsWith('src/')) {
+        zip[normSha1] = new Uint8Array(row.body);
+      } else {
+        zip[`resources/${normSha1}`] = new Uint8Array(row.body);
+      }
+    }
+  }
+
+  const srcRows = await query("SELECT sha1, body FROM trace_resources WHERE sha1 LIKE 'src/%' OR sha1 LIKE 'src@%' OR sha1 LIKE 'src\\%' OR sha1 LIKE '%.webm' OR sha1 LIKE '%.mp4'");
+  for (const row of srcRows) {
+    const norm = (row.sha1 as string).replace(/\\/g, '/');
+    if (norm.startsWith('src@')) {
+      zip[`resources/${norm}`] = new Uint8Array(row.body);
+    } else {
+      zip[norm] = new Uint8Array(row.body);
+    }
+  }
+
+  return zip;
+};
+
+const makeQueryResource = (query: Query) => async (sha1: string): Promise<[Uint8Array | null, string | null]> => {
+  try {
+    const norm = sha1.replace(/\\/g, '/');
+    let rows = await query('SELECT body FROM trace_resources WHERE sha1 = ?', [norm]);
+    if (rows.length === 0) {
+      const bareHash = norm.replace(/^resources\//, '').replace(/^src[@/]/, '').replace(/^screencast\//, '').replace(/\.[^.]+$/, '');
+      const bareWithExt = norm.replace(/^resources\//, '').replace(/^screencast\//, '');
+      rows = await query('SELECT body FROM trace_resources WHERE sha1 = ? OR sha1 = ? OR sha1 LIKE ? OR sha1 LIKE ? OR sha1 LIKE ? OR sha1 LIKE ?', [
+        bareWithExt,
+        bareHash,
+        `${bareHash}.%`,
+        `src/${bareHash}%`,
+        `src@${bareHash}%`,
+        `%${bareHash}%`
+      ]);
+    }
+    if (rows.length > 0 && rows[0].body) return [rows[0].body as Uint8Array, null];
+    return [null, `Query returned ${rows.length} rows.`];
+  } catch (e: any) {
+    return [null, `query error: ${e.message}`];
+  }
+};
 
 function useCopyFlash(getText: () => string) {
   const [copied, setCopied] = useState(false);
@@ -324,10 +397,30 @@ export interface AttachmentViewerProps {
   testTitle?: string;
 }
 
-export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, query, testTitle: _testTitle }) => {
+export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, query, testTitle }) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
   const [downloadingTrace, setDownloadingTrace] = useState(false);
+  const [loadingNative, setLoadingNative] = useState(false);
+  const [nativeZip, setNativeZip] = useState<Record<string, Uint8Array> | null>(null);
+
+  const queryResource = React.useMemo(() => makeQueryResource(query), [query]);
+
+  const handleViewNative = async () => {
+    if (nativeZip) {
+      setNativeZip(null);
+      return;
+    }
+    setLoadingNative(true);
+    try {
+      const zip = await reconstructTrace(query, attachment.id, false);
+      if (zip) setNativeZip(zip);
+    } catch (e) {
+      console.error('Failed to open native trace:', e);
+    } finally {
+      setLoadingNative(false);
+    }
+  };
 
   const tombstone = checkTombstone(attachment);
   const isImage = isImageAttachment(attachment);
@@ -592,12 +685,12 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, 
         /* Body: Trace Zip Attachment */
         <div>
           <p style={{ margin: '0 0 10px 0', color: 'var(--color-fg-muted)', fontSize: '13px' }}>
-            Playwright execution trace archive. You can download the reconstructed self-contained trace and inspect it in the official Playwright viewer.
+            Playwright execution trace archive. You can view the essential trace timeline natively, or download it to open in the official Playwright viewer.
           </p>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <button
-              onClick={handleDownloadTrace}
-              disabled={downloadingTrace}
+              onClick={handleViewNative}
+              disabled={loadingNative || downloadingTrace}
               className="button"
               style={{
                 background: 'var(--color-btn-primary-bg, #1f6feb)',
@@ -605,8 +698,26 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, 
                 padding: '6px 14px',
                 borderRadius: '6px',
                 border: 'none',
-                cursor: downloadingTrace ? 'wait' : 'pointer',
+                cursor: loadingNative ? 'wait' : 'pointer',
                 fontWeight: 600,
+                fontSize: '12px',
+              }}
+            >
+              {loadingNative ? 'Loading Trace...' : '▶ View Native Trace'}
+            </button>
+            <span style={{ color: 'var(--color-fg-muted)' }}>|</span>
+            <button
+              onClick={handleDownloadTrace}
+              disabled={downloadingTrace || loadingNative}
+              className="button"
+              style={{
+                background: 'var(--color-btn-bg)',
+                color: 'var(--color-btn-text)',
+                padding: '6px 14px',
+                borderRadius: '6px',
+                border: '1px solid var(--color-border-default)',
+                cursor: downloadingTrace ? 'wait' : 'pointer',
+                fontWeight: 500,
                 fontSize: '12px',
               }}
             >
@@ -621,6 +732,14 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, 
               Open trace.playwright.dev ↗
             </a>
           </div>
+          {nativeZip && (
+            <NativeTraceViewer
+              zip={nativeZip}
+              queryResource={queryResource}
+              onClose={() => setNativeZip(null)}
+              testTitle={testTitle}
+            />
+          )}
         </div>
       ) : isText && decodedText ? (
         /* Body: Formatted Text / JSON */
