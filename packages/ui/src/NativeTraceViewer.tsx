@@ -2,7 +2,9 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { useHash } from './hooks/useHash';
 import { useTraceParser, stripAnsi } from './hooks/useTraceParser';
+import { useScreencastUrls } from './hooks/useScreencastUrls';
 import { ActionList } from './components/trace-viewer/ActionList';
+import { TimelineScrubber } from './components/trace-viewer/TimelineScrubber';
 
 export interface NativeTraceViewerProps {
   zip: Record<string, Uint8Array>;
@@ -16,8 +18,9 @@ const MIN_PANE_WIDTH = 180;
 const MAX_PANE_WIDTH = 700;
 const DEFAULT_PANE_WIDTH = 350;
 
-export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClose, testTitle }) => {
-  const { actions, actionTreeRoots } = useTraceParser(zip);
+export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClose, queryResource, testTitle }) => {
+  const { actions, actionTreeRoots, screencastFrames, traceStartTime, traceDuration } = useTraceParser(zip);
+  const screencastUrls = useScreencastUrls(screencastFrames, zip, queryResource);
   const { params, updateHash } = useHash();
 
   const selectedActionIdx = params.has('actionIdx') ? parseInt(params.get('actionIdx')!, 10) : -1;
@@ -113,6 +116,17 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
         <button onClick={onClose} className="button" style={{ background: 'var(--color-btn-danger-bg, #da3633)', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 12px', cursor: 'pointer' }}>Close Trace</button>
       </div>
 
+      {/* Timeline Scrubber */}
+      <TimelineScrubber
+        actions={actions}
+        screencastFrames={screencastFrames}
+        screencastUrls={screencastUrls}
+        traceStartTime={traceStartTime}
+        traceDuration={traceDuration}
+        selectedAction={selectedAction}
+        setSelectedAction={setSelectedAction}
+      />
+
       {/* Body */}
       <div className="hbox" style={{ overflow: 'hidden', flex: 1, display: 'flex' }}>
         {/* Left Pane: Action List (resizable) */}
@@ -174,7 +188,7 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
             </div>
           ) : (
             <div style={{ color: 'var(--color-fg-muted)', textAlign: 'center', marginTop: '100px' }}>
-              Select an action from the list to inspect details.
+              Select an action from the list or scrubber to inspect details.
             </div>
           )}
         </div>
