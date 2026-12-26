@@ -1,10 +1,12 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { useHash } from './hooks/useHash';
-import { useTraceParser, stripAnsi } from './hooks/useTraceParser';
+import { useTraceParser } from './hooks/useTraceParser';
 import { useScreencastUrls } from './hooks/useScreencastUrls';
 import { ActionList } from './components/trace-viewer/ActionList';
 import { TimelineScrubber } from './components/trace-viewer/TimelineScrubber';
+import { ActionDetailsTab } from './components/trace-viewer/ActionDetailsTab';
+import { SourceTab } from './components/trace-viewer/SourceTab';
 
 export interface NativeTraceViewerProps {
   zip: Record<string, Uint8Array>;
@@ -19,9 +21,12 @@ const MAX_PANE_WIDTH = 700;
 const DEFAULT_PANE_WIDTH = 350;
 
 export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClose, queryResource, testTitle }) => {
-  const { actions, actionTreeRoots, screencastFrames, traceStartTime, traceDuration } = useTraceParser(zip);
+  const { actions, actionTreeRoots, screencastFrames, sourceFiles, traceStartTime, traceDuration } = useTraceParser(zip);
   const screencastUrls = useScreencastUrls(screencastFrames, zip, queryResource);
   const { params, updateHash } = useHash();
+
+  const activeTab = (params.get('traceTab') as 'details' | 'source') || 'details';
+  const setActiveTab = (tab: string) => updateHash({ traceTab: tab });
 
   const selectedActionIdx = params.has('actionIdx') ? parseInt(params.get('actionIdx')!, 10) : -1;
   const selectedAction = selectedActionIdx >= 0 && selectedActionIdx < actions.length ? actions[selectedActionIdx] : null;
@@ -78,6 +83,8 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
     if (e.key === 'Escape') { onClose(); return; }
+    if (e.key === '1') { setActiveTab('details'); return; }
+    if (e.key === '4') { setActiveTab('source'); return; }
 
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && actions.length > 0) {
       e.preventDefault();
@@ -95,6 +102,11 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
+  const tabs: { key: 'details' | 'source'; label: string }[] = [
+    { key: 'details', label: 'Action Details' },
+    { key: 'source', label: 'Source' },
+  ];
+
   const modalContent = (
     <div
       ref={containerRef}
@@ -110,7 +122,7 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
         <h3 style={{ margin: 0, color: 'var(--color-fg-default)' }}>
           Native Trace Viewer (Offline){testTitle ? ` - ${testTitle}` : ''}
           <span style={{ fontSize: '11px', color: 'var(--color-fg-muted)', fontWeight: 'normal', marginLeft: '16px' }}>
-            ↑↓ navigate · Esc close
+            ↑↓ navigate · 1 details · 4 source · Esc close
           </span>
         </h3>
         <button onClick={onClose} className="button" style={{ background: 'var(--color-btn-danger-bg, #da3633)', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 12px', cursor: 'pointer' }}>Close Trace</button>
@@ -155,42 +167,57 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
           title="Drag to resize"
         />
 
-        {/* Right Pane: Action Details Overview */}
-        <div className="vbox" style={{ overflow: 'auto', flex: 1, padding: '20px', display: 'flex', flexDirection: 'column' }}>
-          {selectedAction ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div>
-                <h2 style={{ margin: '0 0 8px 0', color: 'var(--color-fg-default)', wordBreak: 'break-all' }}>
-                  {selectedAction.apiName}
-                </h2>
-                <div style={{ color: 'var(--color-fg-muted)', fontSize: '13px' }}>
-                  Wall Time: {selectedAction.startTime} to {selectedAction.endTime} ({Math.round(selectedAction.endTime - selectedAction.startTime)}ms)
-                </div>
+        {/* Right Pane: Content Tabs */}
+        <div className="vbox" style={{ overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column' }}>
+          {/* Tab Strip */}
+          <div
+            className="tabbed-pane-tab-strip"
+            style={{
+              display: 'flex',
+              gap: '20px',
+              paddingLeft: '20px',
+              borderBottom: '1px solid var(--color-border-default)',
+              background: 'var(--color-canvas-subtle)',
+              flex: 'none',
+            }}
+          >
+            {tabs.map(({ key, label }) => (
+              <div
+                key={key}
+                onClick={() => setActiveTab(key)}
+                style={{
+                  cursor: 'pointer',
+                  borderBottom: activeTab === key ? '2px solid var(--color-accent-emphasis)' : 'none',
+                  fontWeight: activeTab === key ? 'bold' : 'normal',
+                  padding: '10px 0',
+                  color: 'var(--color-fg-default)',
+                }}
+              >
+                {label}
               </div>
+            ))}
+          </div>
 
-              {selectedAction.error && (
-                <div style={{ border: '1px solid var(--color-danger-emphasis)', borderRadius: '6px', padding: '12px', background: 'var(--color-danger-subtle)' }}>
-                  <h4 style={{ margin: '0 0 8px 0', color: 'var(--color-danger-fg)' }}>Error</h4>
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', color: 'var(--color-danger-fg)' }}>
-                    {stripAnsi(selectedAction.error.stack || selectedAction.error.message)}
-                  </pre>
-                </div>
-              )}
+          {/* Tab Content */}
+          <div style={{ flex: 1, overflowY: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            {activeTab === 'details' && (
+              <div style={{ padding: '20px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
+                <ActionDetailsTab
+                  selectedAction={selectedAction}
+                  screencastFrames={screencastFrames}
+                  screencastUrls={screencastUrls}
+                />
+              </div>
+            )}
 
-              {selectedAction.params && Object.keys(selectedAction.params).length > 0 && (
-                <div>
-                  <h4 style={{ margin: '0 0 8px 0', color: 'var(--color-fg-muted)' }}>Parameters</h4>
-                  <pre style={{ margin: 0, padding: '12px', background: 'var(--color-canvas-subtle)', border: '1px solid var(--color-border-default)', borderRadius: '6px', whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '13px' }}>
-                    {JSON.stringify(selectedAction.params, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div style={{ color: 'var(--color-fg-muted)', textAlign: 'center', marginTop: '100px' }}>
-              Select an action from the list or scrubber to inspect details.
-            </div>
-          )}
+            {activeTab === 'source' && (
+              <SourceTab
+                sourceFiles={sourceFiles}
+                selectedAction={selectedAction}
+                queryResource={queryResource}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
