@@ -7,6 +7,7 @@ import { ActionList } from './components/trace-viewer/ActionList';
 import { TimelineScrubber } from './components/trace-viewer/TimelineScrubber';
 import { ActionDetailsTab } from './components/trace-viewer/ActionDetailsTab';
 import { SourceTab } from './components/trace-viewer/SourceTab';
+import { ConsoleTab } from './components/trace-viewer/ConsoleTab';
 
 export interface NativeTraceViewerProps {
   zip: Record<string, Uint8Array>;
@@ -21,11 +22,11 @@ const MAX_PANE_WIDTH = 700;
 const DEFAULT_PANE_WIDTH = 350;
 
 export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClose, queryResource, testTitle }) => {
-  const { actions, actionTreeRoots, screencastFrames, sourceFiles, traceStartTime, traceDuration } = useTraceParser(zip);
+  const { actions, actionTreeRoots, screencastFrames, consoleLogs, sourceFiles, traceStartTime, traceDuration } = useTraceParser(zip);
   const screencastUrls = useScreencastUrls(screencastFrames, zip, queryResource);
   const { params, updateHash } = useHash();
 
-  const activeTab = (params.get('traceTab') as 'details' | 'source') || 'details';
+  const activeTab = (params.get('traceTab') as 'details' | 'console' | 'source') || 'details';
   const setActiveTab = (tab: string) => updateHash({ traceTab: tab });
 
   const selectedActionIdx = params.has('actionIdx') ? parseInt(params.get('actionIdx')!, 10) : -1;
@@ -84,6 +85,7 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
 
     if (e.key === 'Escape') { onClose(); return; }
     if (e.key === '1') { setActiveTab('details'); return; }
+    if (e.key === '2') { setActiveTab('console'); return; }
     if (e.key === '4') { setActiveTab('source'); return; }
 
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && actions.length > 0) {
@@ -102,8 +104,9 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
-  const tabs: { key: 'details' | 'source'; label: string }[] = [
+  const tabs: { key: 'details' | 'console' | 'source'; label: string }[] = [
     { key: 'details', label: 'Action Details' },
+    { key: 'console', label: `Console (${consoleLogs.length})` },
     { key: 'source', label: 'Source' },
   ];
 
@@ -122,7 +125,7 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
         <h3 style={{ margin: 0, color: 'var(--color-fg-default)' }}>
           Native Trace Viewer (Offline){testTitle ? ` - ${testTitle}` : ''}
           <span style={{ fontSize: '11px', color: 'var(--color-fg-muted)', fontWeight: 'normal', marginLeft: '16px' }}>
-            ↑↓ navigate · 1 details · 4 source · Esc close
+            ↑↓ navigate · 1 details · 2 console · 4 source · Esc close
           </span>
         </h3>
         <button onClick={onClose} className="button" style={{ background: 'var(--color-btn-danger-bg, #da3633)', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 12px', cursor: 'pointer' }}>Close Trace</button>
@@ -206,6 +209,17 @@ export const NativeTraceViewer: React.FC<NativeTraceViewerProps> = ({ zip, onClo
                   selectedAction={selectedAction}
                   screencastFrames={screencastFrames}
                   screencastUrls={screencastUrls}
+                />
+              </div>
+            )}
+
+            {activeTab === 'console' && (
+              <div style={{ padding: '15px', overflowY: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <ConsoleTab
+                  consoleLogs={consoleLogs}
+                  selectedAction={selectedAction}
+                  actions={actions}
+                  setSelectedAction={setSelectedAction}
                 />
               </div>
             )}
