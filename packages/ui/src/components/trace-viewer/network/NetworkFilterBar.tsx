@@ -1,4 +1,5 @@
 import { JsFilterBar } from '../../common/JsFilterBar';
+import { GenerateScriptButton } from '../GenerateScriptButton';
 import { FILTER_TYPES } from './networkUtils';
 
 function TypeFilterPill({ type, active, onClick }: { type: string; active: boolean; onClick: () => void }) {
@@ -19,12 +20,14 @@ function TypeFilterPill({ type, active, onClick }: { type: string; active: boole
 }
 
 export function NetworkFilterBar({
-  expr, error, filterType, setFilterType, filteredEvents, networkEvents, onExprChange, onExprClear,
+  expr, error, filterType, setFilterType, filteredEvents, networkEvents, actions, queryResource, onExprChange, onExprClear,
   hasXLinks, viewMode, setViewMode,
 }: {
   expr: string; error: string | null;
   filterType: string; setFilterType: (v: string) => void;
   filteredEvents: any[]; networkEvents: any[];
+  actions?: any[];
+  queryResource?: (sha1: string) => Promise<[Uint8Array | null, string | null]>;
   onExprChange: (v: string) => void;
   onExprClear: () => void;
   hasXLinks?: boolean;
@@ -66,6 +69,7 @@ export function NetworkFilterBar({
             })}
           </div>
         )}
+        <GenerateScriptButton filteredEvents={filteredEvents} actions={actions} queryResource={queryResource} />
       </div>
       <div className="network-filters-resource-types" style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', flexShrink: 0 }}>
         {FILTER_TYPES.map(type => (
