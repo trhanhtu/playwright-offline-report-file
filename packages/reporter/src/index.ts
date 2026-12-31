@@ -43,37 +43,59 @@ export interface ReportAttachmentTarget {
   ): Promise<void>;
 }
 
-function normalizeReportName(prefix: 'report-data' | 'report-view', name?: string): string {
+function normalizeReportName(prefix: 'report-data' | 'report-view' | 'orf-data' | 'orf-view', name?: string): string {
   if (!name || name === prefix) return prefix;
   return name.startsWith(`${prefix}-`) ? name : `${prefix}-${name}`;
 }
 
 /**
- * Attaches structured JSON data for Custom Report Views (`report-data`).
+ * Attaches structured JSON data for Custom Report Views (`orf-data`).
  */
-export async function attachReportData(
+export async function attachOfflineData(
   testInfo: ReportAttachmentTarget,
   data: Record<string, unknown>,
   name?: string
 ): Promise<void> {
-  await testInfo.attach(normalizeReportName('report-data', name), {
+  await testInfo.attach(normalizeReportName('orf-data', name), {
     body: JSON.stringify(data),
     contentType: 'application/json',
   });
 }
 
 /**
- * Attaches a Markdown + widget template (`report-view`) rendered in the Custom Report panel.
+ * Attaches a Markdown + widget template (`orf-view`) rendered in the Custom Report panel.
+ */
+export async function attachOfflineView(
+  testInfo: ReportAttachmentTarget,
+  markdown: string,
+  name?: string
+): Promise<void> {
+  await testInfo.attach(normalizeReportName('orf-view', name), {
+    body: markdown,
+    contentType: 'text/markdown',
+  });
+}
+
+/**
+ * Backward compatibility alias for attachOfflineData.
+ */
+export async function attachReportData(
+  testInfo: ReportAttachmentTarget,
+  data: Record<string, unknown>,
+  name?: string
+): Promise<void> {
+  return attachOfflineData(testInfo, data, name);
+}
+
+/**
+ * Backward compatibility alias for attachOfflineView.
  */
 export async function attachReportView(
   testInfo: ReportAttachmentTarget,
   markdown: string,
   name?: string
 ): Promise<void> {
-  await testInfo.attach(normalizeReportName('report-view', name), {
-    body: markdown,
-    contentType: 'text/markdown',
-  });
+  return attachOfflineView(testInfo, markdown, name);
 }
 
 export interface OfflineReporterOptions {
@@ -258,6 +280,10 @@ export class PlaywrightOfflineReporter implements Reporter {
       }
 
       const isReportAttachment =
+        attachment.name === 'orf-data' ||
+        attachment.name.startsWith('orf-data-') ||
+        attachment.name === 'orf-view' ||
+        attachment.name.startsWith('orf-view-') ||
         attachment.name === 'report-data' ||
         attachment.name.startsWith('report-data-') ||
         attachment.name === 'report-view' ||

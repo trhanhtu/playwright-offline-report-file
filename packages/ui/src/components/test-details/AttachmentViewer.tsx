@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as fflate from 'fflate';
 import { copyToClipboard } from '../../utils/clipboard';
 import { NativeTraceViewer } from '../../NativeTraceViewer';
+import { ReportViewBlock } from '../ReportViewBlock';
 
 export interface Attachment {
   id: number;
@@ -426,6 +427,11 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, 
   const isImage = isImageAttachment(attachment);
   const isText = isTextAttachment(attachment);
   const isZip = attachment.content_type === 'application/zip' || attachment.name.endsWith('.zip');
+  const isReportView =
+    attachment.name === 'orf-view' ||
+    attachment.name.startsWith('orf-view-') ||
+    attachment.name === 'report-view' ||
+    attachment.name.startsWith('report-view-');
 
   // Create Object URL for images
   useEffect(() => {
@@ -741,6 +747,8 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ attachment, 
             />
           )}
         </div>
+      ) : isReportView && decodedText ? (
+        <ReportViewBlock content={decodedText} />
       ) : isText && decodedText ? (
         /* Body: Formatted Text / JSON */
         <pre

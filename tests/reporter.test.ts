@@ -11,7 +11,12 @@ import {
   TraceSkeletonBuilder,
   TraceDegradationEngine,
   ChunkedHtmlAssembler,
+  attachOfflineData,
+  attachOfflineView,
+  attachReportData,
+  attachReportView,
 } from '../packages/reporter/src/index';
+import { runCli } from '../packages/reporter/src/bin/cli';
 import { OfflineReportDatabase } from '../packages/reporter/src/database/OfflineReportDatabase';
 
 async function runTests() {
@@ -236,7 +241,51 @@ async function runTests() {
 
     console.log('  -> PASS: Full PlaywrightOfflineReporter onBegin->onTestEnd->onEnd lifecycle verified\n');
 
-    console.log('=== ALL 7 TESTS PASSED SUCCESSFULLY! ===');
+    // -------------------------------------------------------------
+    // Test 8: Custom Report View helpers & CLI entrypoint (Day 29)
+    // -------------------------------------------------------------
+    console.log('Test 8: Custom Report View helpers & CLI entrypoint');
+    const mockAttachments: Array<{ name: string; options: any }> = [];
+    const mockTarget = {
+      attach: async (name: string, options: any) => {
+        mockAttachments.push({ name, options });
+      },
+    };
+
+    // Test attachOfflineData
+    await attachOfflineData(mockTarget, { metric: 42 }, 'metrics');
+    assert.strictEqual(mockAttachments[0].name, 'orf-data-metrics');
+    assert.strictEqual(mockAttachments[0].options.contentType, 'application/json');
+    assert.strictEqual(JSON.parse(mockAttachments[0].options.body).metric, 42);
+
+    // Test attachOfflineView
+    await attachOfflineView(mockTarget, '## Performance\n{{chart: metrics}}', 'perf');
+    assert.strictEqual(mockAttachments[1].name, 'orf-view-perf');
+    assert.strictEqual(mockAttachments[1].options.contentType, 'text/markdown');
+    assert.ok(mockAttachments[1].options.body.includes('{{chart: metrics}}'));
+
+    // Test backward compatible aliases
+    await attachReportData(mockTarget, { legacy: true });
+    assert.strictEqual(mockAttachments[2].name, 'orf-data');
+    await attachReportView(mockTarget, '# Legacy View');
+    assert.strictEqual(mockAttachments[3].name, 'orf-view');
+
+    // Test CLI invocation
+    let cliHelpOutput = '';
+    const origLog = console.log;
+    console.log = (...args: any[]) => {
+      cliHelpOutput += args.join(' ') + '\n';
+      origLog(...args);
+    };
+    try {
+      await runCli(['--help']);
+    } finally {
+      console.log = origLog;
+    }
+    assert.ok(cliHelpOutput.includes('playwright-offline-reporter CLI'), 'CLI should print help banner');
+    console.log('  -> PASS: Custom report view helpers and CLI entrypoint verified\n');
+
+    console.log('=== ALL 8 TESTS PASSED SUCCESSFULLY! ===');
   } finally {
     // Cleanup test artifacts dir
     try {
